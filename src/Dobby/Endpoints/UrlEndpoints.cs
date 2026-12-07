@@ -8,11 +8,13 @@ using StackExchange.Redis;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using System.Diagnostics;
 
 namespace Dobby.Endpoints;
 
 public static class UrlEndpoints
 {
+    private static readonly ActivitySource ActivitySource = new("Dobby.Redirects");
     public static IEndpointRouteBuilder MapUrlEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/urls")
@@ -237,10 +239,13 @@ public static class UrlEndpoints
         CancellationToken ct
     )
     {
+        var rootActivity = Activity.Current;
+
         var validationResult = await validator.ValidateAsync(new GetShortUrlRequest(shortUrl), ct);
 
         if (!validationResult.IsValid)
         {
+            rootActivity?.SetTag("dobby.redirect.outcome", "invalid");
             return Results.ValidationProblem(validationResult.ToDictionary());
         }
 
@@ -248,27 +253,40 @@ public static class UrlEndpoints
 
         var redisRes = RedisValue.Null;
 
+        bool redisError = false;
         try
         {
             redisRes = await redisDb.StringGetAsync(cacheKey);
         }
         catch (RedisException ex)
         {
+            redisError = true;
             logger.LogWarning(ex, "Redis cache GET operation failed for shortUrl: {ShortUrl}. Falling back to DB.", shortUrl);
         }
 
         if (!redisRes.IsNullOrEmpty)
         {
+            rootActivity?.SetTag("dobby.cache.status", "hit");
+            rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
             return Results.Redirect(redisRes.ToString());
         }
 
-        int key = urlShortener.Decode(shortUrl);
+        rootActivity?.SetTag("dobby.cache.status", redisError ? "error" : "miss");
+
+        int key;
+
+        using (var decodeActivity = ActivitySource.StartActivity("url_shortener.decode"))
+        {
+            key = urlShortener.Decode(shortUrl);
+            decodeActivity?.SetTag("dobby.url.id", key);
+        }
 
         var urlItem = await db.UrlItems
             .FirstOrDefaultAsync(item => item.Id == key, ct);
 
         if (urlItem is null)
         {
+            rootActivity?.SetTag("dobby.redirect.outcome", "not_found");
             return Results.NotFound(new
             {
                 message = "Short URL was not found",
@@ -285,6 +303,7 @@ public static class UrlEndpoints
             logger.LogWarning(ex, "Redis cache SET operation failed for shortUrl: {ShortUrl}", shortUrl);
         }
 
+        rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
         return Results.Redirect(urlItem.OriginalUrl);
     }
 }

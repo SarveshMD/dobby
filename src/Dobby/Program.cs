@@ -9,6 +9,9 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using System.Text;
 using StackExchange.Redis;
+using Npgsql;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -60,6 +63,18 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
 builder.Services.AddScoped<IDatabase>(sp =>
     sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase()
 );
+
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("dobby"))
+    .WithTracing(tracing =>
+    {
+        tracing
+            .AddSource("Dobby.Redirects")
+            .AddAspNetCoreInstrumentation()
+            .AddNpgsql()
+            .AddRedisInstrumentation()
+            .AddOtlpExporter();
+    });
 
 builder.Services.AddAuthentication(options =>
 {
