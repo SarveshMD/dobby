@@ -18,6 +18,7 @@ services:
       target: runtime
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://aspire-dashboard:18889
     ports:
       - "5000:5000"
 
@@ -31,5 +32,12 @@ services:
       - ./benchmarks:/benchmarks
     environment:
       BASE_URL: http://dobby:5000
+    networks:
+      - dobby-net
+
+  aspire-dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    ports:
+      - "18888:18888"
     networks:
       - dobby-net

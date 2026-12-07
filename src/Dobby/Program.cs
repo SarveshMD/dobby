@@ -13,6 +13,7 @@ using Npgsql;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using OpenTelemetry.Metrics;
+using OpenTelemetry.Logs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,11 +66,14 @@ builder.Services.AddScoped<IDatabase>(sp =>
     sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase()
 );
 
+var sampleRate = builder.Environment.IsDevelopment() ? 1.0 : 0.1;
+
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource.AddService("dobby"))
     .WithTracing(tracing =>
     {
         tracing
+            .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(sampleRate)))
             .AddSource("Dobby.Redirects")
             .AddAspNetCoreInstrumentation()
             .AddNpgsql()
@@ -83,6 +87,13 @@ builder.Services.AddOpenTelemetry()
             .AddAspNetCoreInstrumentation()
             .AddOtlpExporter();
     });
+
+builder.Logging.AddOpenTelemetry(logging =>
+{
+    logging.IncludeFormattedMessage = true;
+    logging.IncludeScopes = true;
+    logging.AddOtlpExporter();
+});
 
 builder.Services.AddAuthentication(options =>
 {
