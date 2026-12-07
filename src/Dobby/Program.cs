@@ -12,6 +12,7 @@ using StackExchange.Redis;
 using Npgsql;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using OpenTelemetry.Metrics;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -73,6 +74,13 @@ builder.Services.AddOpenTelemetry()
             .AddAspNetCoreInstrumentation()
             .AddNpgsql()
             .AddRedisInstrumentation()
+            .AddOtlpExporter();
+    })
+    .WithMetrics(metrics =>
+    {
+        metrics
+            .AddMeter("Dobby.Redirects")
+            .AddAspNetCoreInstrumentation()
             .AddOtlpExporter();
     });
 

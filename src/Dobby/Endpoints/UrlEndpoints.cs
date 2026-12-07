@@ -9,12 +9,27 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 
 namespace Dobby.Endpoints;
 
 public static class UrlEndpoints
 {
     private static readonly ActivitySource ActivitySource = new("Dobby.Redirects");
+    private static readonly Meter RedirectMeter = new("Dobby.Redirects");
+
+    private static readonly Counter<long> RedirectCounter = RedirectMeter.CreateCounter<long>(
+        "dobby.redirect.requests",
+        unit: "{requests}",
+        description: "Total redirect requests by outcome and cache status"
+    );
+
+    private static readonly Counter<long> RedisErrorCounter = RedirectMeter.CreateCounter<long>(
+        "dobby.redis.errors",
+        unit: "{errors}",
+        description: "Redis cache errors during redirect"
+    );
+
     public static IEndpointRouteBuilder MapUrlEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/urls")
@@ -246,6 +261,10 @@ public static class UrlEndpoints
         if (!validationResult.IsValid)
         {
             rootActivity?.SetTag("dobby.redirect.outcome", "invalid");
+            RedirectCounter.Add(1,
+                new TagList { { "outcome", "invalid" }, { "cache", "none" } }
+            );
+
             return Results.ValidationProblem(validationResult.ToDictionary());
         }
 
@@ -261,6 +280,10 @@ public static class UrlEndpoints
         catch (RedisException ex)
         {
             redisError = true;
+            RedisErrorCounter.Add(1,
+                new TagList { { "operation", "get" } }
+            );
+
             logger.LogWarning(ex, "Redis cache GET operation failed for shortUrl: {ShortUrl}. Falling back to DB.", shortUrl);
         }
 
@@ -268,6 +291,10 @@ public static class UrlEndpoints
         {
             rootActivity?.SetTag("dobby.cache.status", "hit");
             rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
+            RedirectCounter.Add(1,
+                new TagList { { "outcome", "redirected" }, { "cache", "hit" } }
+            );
+
             return Results.Redirect(redisRes.ToString());
         }
 
@@ -287,6 +314,11 @@ public static class UrlEndpoints
         if (urlItem is null)
         {
             rootActivity?.SetTag("dobby.redirect.outcome", "not_found");
+
+            RedirectCounter.Add(1,
+                new TagList { { "outcome", "not_found" }, { "cache", redisError ? "error" : "miss" } }
+            );
+
             return Results.NotFound(new
             {
                 message = "Short URL was not found",
@@ -304,6 +336,11 @@ public static class UrlEndpoints
         }
 
         rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
+
+        RedirectCounter.Add(1,
+            new TagList { { "outcome", "redirected" }, { "cache", redisError ? "error" : "miss" } }
+        );
+
         return Results.Redirect(urlItem.OriginalUrl);
     }
 }
