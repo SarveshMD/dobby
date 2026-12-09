@@ -292,37 +292,46 @@ public static class UrlEndpoints
             return Results.ValidationProblem(validationResult.ToDictionary());
         }
 
+        bool redisConnected = redisDb.Multiplexer.IsConnected;
         string cacheKey = $"url:{shortUrl}";
+        string cacheStatus = "miss";
 
-        var redisRes = RedisValue.Null;
-
-        bool redisError = false;
-        try
+        if (redisConnected)
         {
-            redisRes = await redisDb.StringGetAsync(cacheKey);
+            var redisRes = RedisValue.Null;
+
+            try
+            {
+                redisRes = await redisDb.StringGetAsync(cacheKey);
+            }
+            catch (RedisException ex)
+            {
+                cacheStatus = "error";
+                RedisErrorCounter.Add(1,
+                    new TagList { { "operation", "get" } }
+                );
+
+                logger.LogWarning(ex, "Redis cache GET operation failed for shortUrl: {ShortUrl}. Falling back to DB.", shortUrl);
+            }
+
+            if (!redisRes.IsNullOrEmpty)
+            {
+                cacheStatus = "hit";
+                rootActivity?.SetTag("dobby.cache.status", cacheStatus);
+                rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
+                RedirectCounter.Add(1,
+                    new TagList { { "outcome", "redirected" }, { "cache", "hit" } }
+                );
+
+                return Results.Redirect(redisRes.ToString());
+            }
         }
-        catch (RedisException ex)
+        else
         {
-            redisError = true;
-            RedisErrorCounter.Add(1,
-                new TagList { { "operation", "get" } }
-            );
-
-            logger.LogWarning(ex, "Redis cache GET operation failed for shortUrl: {ShortUrl}. Falling back to DB.", shortUrl);
+            cacheStatus = "disconnected";
         }
 
-        if (!redisRes.IsNullOrEmpty)
-        {
-            rootActivity?.SetTag("dobby.cache.status", "hit");
-            rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
-            RedirectCounter.Add(1,
-                new TagList { { "outcome", "redirected" }, { "cache", "hit" } }
-            );
-
-            return Results.Redirect(redisRes.ToString());
-        }
-
-        rootActivity?.SetTag("dobby.cache.status", redisError ? "error" : "miss");
+        rootActivity?.SetTag("dobby.cache.status", cacheStatus);
 
         int key;
 
@@ -340,7 +349,7 @@ public static class UrlEndpoints
             rootActivity?.SetTag("dobby.redirect.outcome", "not_found");
 
             RedirectCounter.Add(1,
-                new TagList { { "outcome", "not_found" }, { "cache", redisError ? "error" : "miss" } }
+                new TagList { { "outcome", "not_found" }, { "cache", cacheStatus } }
             );
 
             return Results.NotFound(new
@@ -350,19 +359,25 @@ public static class UrlEndpoints
             });
         }
 
-        try
+        if (cacheStatus == "miss")
         {
-            await redisDb.StringSetAsync(cacheKey, urlItem.OriginalUrl, TimeSpan.FromHours(24));
-        }
-        catch (RedisException ex)
-        {
-            logger.LogWarning(ex, "Redis cache SET operation failed for shortUrl: {ShortUrl}", shortUrl);
+            try
+            {
+                await redisDb.StringSetAsync(cacheKey, urlItem.OriginalUrl, TimeSpan.FromHours(24));
+            }
+            catch (RedisException ex)
+            {
+                RedisErrorCounter.Add(1,
+                    new TagList { { "operation", "set" } }
+                );
+                logger.LogWarning(ex, "Redis cache SET operation failed for shortUrl: {ShortUrl}", shortUrl);
+            }
         }
 
         rootActivity?.SetTag("dobby.redirect.outcome", "redirected");
 
         RedirectCounter.Add(1,
-            new TagList { { "outcome", "redirected" }, { "cache", redisError ? "error" : "miss" } }
+            new TagList { { "outcome", "redirected" }, { "cache", cacheStatus } }
         );
 
         return Results.Redirect(urlItem.OriginalUrl);

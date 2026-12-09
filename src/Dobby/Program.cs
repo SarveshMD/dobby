@@ -59,7 +59,13 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(sp =>
     var connectionString = config["Redis:ConnectionString"]
         ?? throw new InvalidOperationException("Redis connection string is not configured");
 
-    return ConnectionMultiplexer.Connect(connectionString);
+    var options = ConfigurationOptions.Parse(connectionString);
+    options.AbortOnConnectFail = false;
+    options.ConnectTimeout = 200;
+    options.AsyncTimeout = 200;
+    options.SyncTimeout = 200;
+
+    return ConnectionMultiplexer.Connect(options);
 });
 
 builder.Services.AddScoped<IDatabase>(sp =>
