@@ -87,7 +87,9 @@ builder.Services.AddOpenTelemetry()
             .AddMeter("Dobby.Redirects")
             .AddMeter("Dobby.Auth")
             .AddMeter("Dobby.Urls")
+            .AddMeter("Npgsql")
             .AddAspNetCoreInstrumentation()
+            .AddRuntimeInstrumentation()
             .AddOtlpExporter();
     });
 
