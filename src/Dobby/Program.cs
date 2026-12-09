@@ -75,6 +75,7 @@ builder.Services.AddOpenTelemetry()
         tracing
             .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(sampleRate)))
             .AddSource("Dobby.Redirects")
+            .AddSource("Dobby.Auth")
             .AddAspNetCoreInstrumentation()
             .AddNpgsql()
             .AddRedisInstrumentation()
@@ -84,6 +85,8 @@ builder.Services.AddOpenTelemetry()
     {
         metrics
             .AddMeter("Dobby.Redirects")
+            .AddMeter("Dobby.Auth")
+            .AddMeter("Dobby.Urls")
             .AddAspNetCoreInstrumentation()
             .AddOtlpExporter();
     });

@@ -17,7 +17,9 @@ namespace Dobby.Endpoints;
 public static class UrlEndpoints
 {
     private static readonly ActivitySource ActivitySource = new("Dobby.Redirects");
+
     private static readonly Meter RedirectMeter = new("Dobby.Redirects");
+    private static readonly Meter UrlMeter = new("Dobby.Urls");
 
     private static readonly Counter<long> RedirectCounter = RedirectMeter.CreateCounter<long>(
         "dobby.redirect.requests",
@@ -29,6 +31,18 @@ public static class UrlEndpoints
         "dobby.redis.errors",
         unit: "{errors}",
         description: "Redis cache errors during redirect"
+    );
+
+    private static readonly Counter<long> UrlsCreatedCounter = UrlMeter.CreateCounter<long>(
+        "dobby.urls.created",
+        unit: "{urls}",
+        description: "Total shortened URLs created"
+    );
+
+    private static readonly Counter<long> UrlsDeletedCounter = UrlMeter.CreateCounter<long>(
+        "dobby.urls.deleted",
+        unit: "{urls}",
+        description: "Total shortened URls deleted"
     );
 
     public static IEndpointRouteBuilder MapUrlEndpoints(this IEndpointRouteBuilder routes)
@@ -103,6 +117,10 @@ public static class UrlEndpoints
         string encodedUrl = urlShortener.Encode(urlItem.Id);
 
         var res = ResponseUrlItemDto.FromEntityAndShortUrl(urlItem, encodedUrl);
+
+        UrlsCreatedCounter.Add(1,
+            new TagList { { "authenticated", userId is not null } }
+        );
 
         return Results.Created($"/{encodedUrl}", res);
     }
@@ -239,9 +257,13 @@ public static class UrlEndpoints
         }
         catch (RedisException ex)
         {
+            RedisErrorCounter.Add(1,
+                new TagList { { "operation", "delete" } }
+            );
             logger.LogWarning(ex, "Redis cache DELETE operation failed for shortUrl: {ShortUrl}.", shortUrl);
         }
 
+        UrlsDeletedCounter.Add(1);
 
         return Results.NoContent();
     }

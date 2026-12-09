@@ -6,11 +6,29 @@ using Dobby.Filters;
 
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 
 namespace Dobby.Endpoints;
 
 public static class AuthEndpoints
 {
+    private static readonly ActivitySource AuthActivitySource = new("Dobby.Auth");
+
+    private static readonly Meter AuthMeter = new("Dobby.Auth");
+
+    private static readonly Counter<long> LoginCounter = AuthMeter.CreateCounter<long>(
+        "dobby.auth.logins",
+        unit: "{attempts}",
+        description: "Login attempts by outcome"
+    );
+
+    private static readonly Counter<long> RegisterCounter = AuthMeter.CreateCounter<long>(
+        "dobby.auth.registrations",
+        unit: "{attempts}",
+        description: "Registration attempts by outcome"
+    );
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/auth")
@@ -42,6 +60,9 @@ public static class AuthEndpoints
 
         if (!validationResult.IsValid)
         {
+            RegisterCounter.Add(1,
+                new TagList { { "outcome", "validation_error" } }
+            );
             return Results.ValidationProblem(validationResult.ToDictionary());
         }
 
@@ -50,10 +71,17 @@ public static class AuthEndpoints
 
         if (usernameExists)
         {
+            RegisterCounter.Add(1,
+                new TagList { { "outcome", "conflict" } }
+            );
             return Results.Conflict("Username is taken");
         }
 
-        string passwordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+        string passwordHash;
+        using (AuthActivitySource.StartActivity("auth.bcrypt_hash"))
+        {
+            passwordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+        }
 
         var user = new User(
             dto.Username,
@@ -64,6 +92,10 @@ public static class AuthEndpoints
         await db.SaveChangesAsync(ct);
 
         string token = tokenService.GenerateToken(user);
+
+        RegisterCounter.Add(1,
+            new TagList { { "outcome", "created" } }
+        );
 
         return Results.Created($"/users/{user.Id}", new AuthResponseDto
         (
@@ -86,6 +118,9 @@ public static class AuthEndpoints
 
         if (!validationResult.IsValid)
         {
+            LoginCounter.Add(1,
+                new TagList { { "outcome", "validation_error" } }
+            );
             return Results.ValidationProblem(validationResult.ToDictionary());
         }
 
@@ -94,17 +129,31 @@ public static class AuthEndpoints
 
         if (user is null)
         {
+            LoginCounter.Add(1,
+                new TagList { { "outcome", "user_not_found" } }
+            );
             return Results.Unauthorized();
         }
 
-        bool isPasswordValid = BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash);
+        bool isPasswordValid;
+        using (AuthActivitySource.StartActivity("auth.bcrypt_verify"))
+        {
+            isPasswordValid = BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash);
+        }
 
         if (!isPasswordValid)
         {
+            LoginCounter.Add(1,
+                new TagList { { "outcome", "invalid_password" } }
+            );
             return Results.Unauthorized();
         }
 
         string token = tokenService.GenerateToken(user);
+
+        LoginCounter.Add(1,
+            new TagList { { "outcome", "success" } }
+        );
 
         return Results.Ok(new AuthResponseDto
         (
