@@ -69,6 +69,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     public new async Task DisposeAsync()
     {
         await _dbContainer.DisposeAsync();
+        await _redisContainer.DisposeAsync();
         await base.DisposeAsync();
     }
 }

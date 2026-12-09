@@ -173,4 +173,4 @@ dotnet test
 
 ## Benchmarks
 
-Load test results (run via k6 against PostgreSQL and Redis) are documented in [`benchmarks/README.md`](./benchmarks/README.md).
+Performance test results (run via k6 against PostgreSQL and Redis) are documented in [`benchmarks/README.md`](./benchmarks/README.md).
