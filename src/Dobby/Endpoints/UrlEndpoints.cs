@@ -3,6 +3,7 @@ using Dobby.DTOs;
 using Dobby.Services;
 using Dobby.Models;
 using Dobby.Extensions;
+using Dobby.Filters;
 
 using StackExchange.Redis;
 using FluentValidation;
@@ -33,7 +34,8 @@ public static class UrlEndpoints
     public static IEndpointRouteBuilder MapUrlEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/urls")
-            .WithTags("Urls");
+            .WithTags("Urls")
+            .AddEndpointFilter<TelemetryEndpointFilter>();
 
         group.MapPost("", PostUrlAsync)
             .ProducesValidationProblem()

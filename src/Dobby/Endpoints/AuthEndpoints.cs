@@ -2,6 +2,8 @@ using Dobby.DTOs;
 using Dobby.Services;
 using Dobby.Data;
 using Dobby.Models;
+using Dobby.Filters;
+
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +14,8 @@ public static class AuthEndpoints
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/auth")
-            .WithTags("Auth");
+            .WithTags("Auth")
+            .AddEndpointFilter<TelemetryEndpointFilter>();
 
         group.MapPost("/register", RegisterAsync)
             .ProducesValidationProblem()
