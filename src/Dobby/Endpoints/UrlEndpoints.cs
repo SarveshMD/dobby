@@ -16,8 +16,6 @@ namespace Dobby.Endpoints;
 
 public static class UrlEndpoints
 {
-    private static readonly ActivitySource ActivitySource = new("Dobby.Redirects");
-
     private static readonly Meter RedirectMeter = new("Dobby.Redirects");
     private static readonly Meter UrlMeter = new("Dobby.Urls");
 
@@ -333,13 +331,9 @@ public static class UrlEndpoints
 
         rootActivity?.SetTag("dobby.cache.status", cacheStatus);
 
-        int key;
+        int key = urlShortener.Decode(shortUrl);
 
-        using (var decodeActivity = ActivitySource.StartActivity("url_shortener.decode"))
-        {
-            key = urlShortener.Decode(shortUrl);
-            decodeActivity?.SetTag("dobby.url.id", key);
-        }
+        rootActivity?.SetTag("dobby.url.id", key);
 
         var urlItem = await db.UrlItems
             .FirstOrDefaultAsync(item => item.Id == key, ct);
